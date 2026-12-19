@@ -190,9 +190,10 @@ export function createMailMcpServer({ dataDir, mailService: customService, accou
       references: z.union([z.string(), z.array(z.string())]).optional().describe('可选：回复线程 References 列表'),
       isMirCollaborative: z.boolean().optional().describe('可选：标记为 Mir 协同邮件（自动附带 X-Mir-Agent 头并在开启隔离时将副本存入 MIR 文件夹）'),
       mirTag: z.string().optional().describe('可选：自动前置的协同标签，如 [MIR-TASK]、[MIR-REPLY]、[MIR]'),
-      isolateCopy: z.boolean().optional().describe('可选：是否强制将已发送副本 APPEND 到 MIR 文件夹')
+      isolateCopy: z.boolean().optional().describe('可选：是否强制将已发送副本 APPEND 到 MIR 文件夹'),
+      hop: z.number().int().min(0).optional().describe('可选：入件邮件的 mirHop（来自 mail_read_message / 监听 prompt）；发出的协同邮件会写入 X-Mir-Hop = hop + 1，无那么默认为 1')
     },
-    async ({ accountId, to, cc, bcc, subject, text, html, inReplyTo, references, isMirCollaborative, mirTag, isolateCopy }) => {
+    async ({ accountId, to, cc, bcc, subject, text, html, inReplyTo, references, isMirCollaborative, mirTag, isolateCopy, hop }) => {
       try {
         const res = await mailService.sendMessage({
           accountId,
@@ -206,7 +207,8 @@ export function createMailMcpServer({ dataDir, mailService: customService, accou
           references,
           isMirCollaborative,
           mirTag,
-          isolateCopy
+          isolateCopy,
+          hop
         });
         return textResult(res);
       } catch (err) {

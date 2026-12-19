@@ -6,6 +6,29 @@ import { sanitizeEmailHtml, stripHtmlToText, buildExcerpt } from './sanitize.js'
 
 export const DEFAULT_MIR_FOLDER = 'MIR';
 export const MIR_SUBJECT_TAGS = ['[MIR]', '[MIR-TASK]', '[MIR-REPLY]', '[MIR-ACK]', '[MIR-SYNC]'];
+export const MIR_HOP_HEADER = 'X-Mir-Hop';
+// Hard cap: chains with hop >= MAX_MIR_HOP never auto-trigger a background Mir worker (prevents ping-pong loops)
+export const MAX_MIR_HOP = 3;
+
+export function getHeaderValue(headers, key) {
+  if (!headers) return null;
+  const k = String(key);
+  const lower = k.toLowerCase();
+  let val = null;
+  if (typeof headers.get === 'function') {
+    val = headers.get(k) ?? headers.get(lower) ?? null;
+  } else if (typeof headers === 'object') {
+    val = headers[k] ?? headers[lower] ?? null;
+  }
+  if (Array.isArray(val)) val = val[0];
+  return val === undefined ? null : val;
+}
+
+export function getMirHop(headers) {
+  const raw = getHeaderValue(headers, 'x-mir-hop');
+  const n = Number.parseInt(String(raw ?? '').trim(), 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 export function isMirCollaborativeEmail({ subject = '', headers = null, folder = '', mirFolder = DEFAULT_MIR_FOLDER, fromAddress = '' } = {}) {
   const subj = String(subject || '').toUpperCase();
@@ -34,6 +57,16 @@ export function isMirCollaborativeEmail({ subject = '', headers = null, folder =
 
 export function shouldTriggerMirForEmail(account, meta = {}) {
   if (!account || account.mirAutoProcess === false) return false;
+
+  // Hard block #1: do not trigger on mail we sent to ourselves (prevents Mir <-> Mir self loops)
+  const fromAddress = String(meta.from?.address || meta.fromAddress || '').trim().toLowerCase();
+  const selfAddress = String(account.email || '').trim().toLowerCase();
+  if (fromAddress && selfAddress && fromAddress === selfAddress) return false;
+
+  // Hard block #2: hop budget exhausted -> chain is too long, never auto-trigger
+  const hop = meta.hop !== undefined && meta.hop !== null ? Number(meta.hop) || 0 : getMirHop(meta.headers);
+  if (hop >= MAX_MIR_HOP) return false;
+
   const rule = account.mirTriggerRule || 'mir_only';
   if (rule === 'all_new') return true;
   const mirFolder = account.mirFolder || DEFAULT_MIR_FOLDER;
@@ -645,6 +678,7 @@ export class MailService {
             mirFolder: account.mirFolder || DEFAULT_MIR_FOLDER,
             fromAddress: from.address
           }),
+          mirHop: getMirHop(parsed.headers),
           text: textBody,
           html: safeHtml,
           attachments
@@ -835,7 +869,8 @@ export class MailService {
     attachments,
     isMirCollaborative = false,
     mirTag = '',
-    isolateCopy
+    isolateCopy,
+    hop = 0
   } = {}) {
     const account = await this._resolveAccount(accountId);
     const toList = Array.isArray(to) ? to.join(', ') : String(to || '').trim();
@@ -853,10 +888,15 @@ export class MailService {
 
     const transport = this._createSmtpTransport(account);
 
+    const incomingHop = Math.max(0, Number.parseInt(String(hop ?? 0), 10) || 0);
+    const outboundHop = incomingHop + 1;
+
     const extraHeaders = {};
     if (collab) {
       extraHeaders['X-Mir-Agent'] = 'mir-mail/1.0';
       extraHeaders['X-Mir-Collab'] = 'true';
+      // Anti ping-pong: outbound collaborative mail carries incoming hop + 1 (1 when no hop given)
+      extraHeaders[MIR_HOP_HEADER] = String(outboundHop);
     }
 
     const mailOptions = {
@@ -921,6 +961,7 @@ export class MailService {
       rejected: info.rejected || [],
       response: info.response || '',
       isMirCollaborative: collab,
+      hop: collab ? outboundHop : null,
       isolatedToFolder,
       ...(isolationError ? { isolationError } : {})
     };
