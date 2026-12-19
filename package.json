@@ -1,6 +1,6 @@
 {
   "name": "mir-mail",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MIR full-featured Email client & AI Mail MCP plugin (IMAP/SMTP multi-account, workbench UI, MCP tools, skills & rules).",
   "type": "module",
   "main": "main-main.js",

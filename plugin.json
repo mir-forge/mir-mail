@@ -1,7 +1,7 @@
 {
   "id": "mir-mail",
   "name": "Mail",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "多邮箱收发与 AI 邮件助手插件：支持 QQ/163/Gmail/自定义 IMAP+SMTP、三栏邮件工作台、HTML 安全渲染、附件查看与内置 MCP Server。",
   "author": "MIR Community",
   "main": "main.js",
